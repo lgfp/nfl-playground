@@ -138,7 +138,7 @@ def reassign_ruled_out(v: pd.DataFrame, d: pd.DataFrame, season: int, week: int,
                 e[f"{stat}_extra"] += amount * wi
                 moved.append((r.name, amount * wi * (0.0 if np.isnan(pts) else pts)))
         if moved:
-            tot = pd.Series(dict(moved)).groupby(level=0).sum().sort_values(ascending=False)
+            tot = pd.DataFrame(moved, columns=["who", "pts"]).groupby("who").pts.sum().sort_values(ascending=False)   # a player can get carries and targets
             notes.append(f"{o.team}: Sleeper still projects ruled-out {o.name} ({o.carries:.1f} carries, {o.targets:.1f} targets); moved {how}: "
                          + ", ".join(f"{n} +{x:.1f}" for n, x in tot.items() if x >= 0.3))
     out = pd.DataFrame([{"player_id": k, **x} for k, x in extra.items()], columns=["player_id", "sl_extra", "td_extra", "carries_extra", "targets_extra"])

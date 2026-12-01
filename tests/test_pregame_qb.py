@@ -76,3 +76,13 @@ def test_ruled_out_player_who_missed_nothing_is_split_by_projection():
     fix, notes = reassign_ruled_out(feed, hist, 2026, 13, {})
     f = fix.set_index("player_id")
     assert abs(f.at["y", "targets_extra"] - 4.0) < 1e-9 and abs(f.at["z", "targets_extra"] - 2.0) < 1e-9 and "proportion" in notes[0]
+
+
+def test_note_adds_up_carries_and_targets_for_the_same_player():
+    from analysis.ml_week import reassign_ruled_out
+    feed = pd.DataFrame({"sleeper_id": ["t", "r"], "player_id": ["tuten", "rod"], "name": ["Tuten", "Rodriguez"], "position": ["RB", "RB"], "team": ["JAX"] * 2,
+                         "injury_status": ["Out", None], "carries": [15.0, 7.0], "targets": [3.0, 1.0], "attempts": [0.0] * 2, "sl_rush_yds": [63.0, 30.0],
+                         "sl_rush_tds": [0.4, 0.35], "sl_rec_yds": [20.0, 6.0], "sl_receptions": [2.4, 0.8], "sl_rec_tds": [0.1, 0.02]})
+    hist = pd.DataFrame({"player_id": ["rod"], "season": [2026], "week": [12], "team": ["JAX"], "carries": [12.0], "targets": [1.0]})
+    fix, notes = reassign_ruled_out(feed, hist, 2026, 13, {})
+    assert f"Rodriguez +{fix.sl_extra.iloc[0]:.1f}" in notes[0]
