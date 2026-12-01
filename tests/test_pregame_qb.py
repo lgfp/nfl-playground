@@ -48,3 +48,31 @@ def test_find_players_tolerates_spelling_and_punctuation():
     ids, notes = sleeper.find_players(dump, ["TJ Hockenson", "Jacory Crosky-Merritt", "Stefon Diggs", "Nobody Atall"])
     assert ids == ["1", "2", "4", None]                                       # the Diggs on a team wins; the unknown name keeps its slot
     assert "[closest name]" in notes[1] and "no such player" in notes[3]
+
+
+def test_ruled_out_back_volume_goes_to_teammates_as_in_games_he_missed():
+    from analysis.ml_week import reassign_ruled_out
+    feed = pd.DataFrame({"sleeper_id": ["t", "r", "a", "w"], "player_id": ["tuten", "rod", "abd", "wr1"], "name": ["Tuten", "Rodriguez", "Abdullah", "Wr One"],
+                         "position": ["RB", "RB", "RB", "WR"], "team": ["JAX"] * 4, "injury_status": ["Out", None, None, None],
+                         "carries": [15.0, 7.0, 1.0, 0.0], "targets": [3.0, 1.0, 0.0, 8.0], "attempts": [0.0] * 4,
+                         "sl_rush_yds": [63.0, 30.0, 4.0, 0.0], "sl_rush_tds": [0.4, 0.35, 0.02, 0.0], "sl_rec_yds": [20.0, 6.0, 0.0, 60.0],
+                         "sl_receptions": [2.4, 0.8, 0.0, 5.0], "sl_rec_tds": [0.1, 0.02, 0.0, 0.4]})
+    hist = pd.DataFrame({"player_id": ["tuten", "rod", "abd", "rod", "abd", "wr1"], "season": [2026] * 6, "week": [11, 11, 11, 12, 12, 12],
+                         "team": ["JAX"] * 6, "carries": [10.0, 4.0, 0.0, 12.0, 8.0, 0.0], "targets": [2.0, 1.0, 0.0, 1.0, 2.0, 9.0]})
+    fix, notes = reassign_ruled_out(feed, hist, 2026, 13, {})
+    f = fix.set_index("player_id")
+    assert abs(f.carries_extra.sum() - 15.0) < 1e-9 and abs(f.targets_extra.sum() - 3.0) < 1e-9     # all of his volume is handed on
+    assert abs(f.at["rod", "carries_extra"] - 15.0 * 12 / 20) < 1e-9                                  # week 12 (missed): Rodriguez 12 of 20 RB carries
+    assert abs(f.at["rod", "sl_extra"] - (f.at["rod", "carries_extra"] * (0.1 * 30 + 6 * 0.35) / 7 + f.at["rod", "targets_extra"] * (0.1 * 6 + 0.5 * 0.8 + 6 * 0.02) / 1)) < 1e-9
+    assert "tuten" not in f.index and "as in the 1 game he missed" in notes[0]
+
+
+def test_ruled_out_player_who_missed_nothing_is_split_by_projection():
+    from analysis.ml_week import reassign_ruled_out
+    feed = pd.DataFrame({"sleeper_id": ["x", "y", "z"], "player_id": ["x", "y", "z"], "name": ["X", "Y", "Z"], "position": ["WR", "WR", "TE"], "team": ["T"] * 3,
+                         "injury_status": ["Out", None, None], "carries": [0.0] * 3, "targets": [6.0, 6.0, 3.0], "attempts": [0.0] * 3,
+                         "sl_rush_yds": [0.0] * 3, "sl_rush_tds": [0.0] * 3, "sl_rec_yds": [50.0, 50.0, 20.0], "sl_receptions": [4.0, 4.0, 2.0], "sl_rec_tds": [0.3, 0.3, 0.1]})
+    hist = pd.DataFrame({"player_id": ["x", "y", "z"], "season": [2026] * 3, "week": [12] * 3, "team": ["T"] * 3, "carries": [0.0] * 3, "targets": [7.0, 6.0, 3.0]})
+    fix, notes = reassign_ruled_out(feed, hist, 2026, 13, {})
+    f = fix.set_index("player_id")
+    assert abs(f.at["y", "targets_extra"] - 4.0) < 1e-9 and abs(f.at["z", "targets_extra"] - 2.0) < 1e-9 and "proportion" in notes[0]

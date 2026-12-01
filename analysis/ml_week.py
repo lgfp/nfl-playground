@@ -89,6 +89,62 @@ def pregame_rows(d: pd.DataFrame, week: int, vol: pd.DataFrame, dump: dict):
     return ph, known, unmapped
 
 
+def reassign_ruled_out(v: pd.DataFrame, d: pd.DataFrame, season: int, week: int, dump: dict, sc=None) -> tuple[pd.DataFrame, list[str]]:
+    """Sleeper's feed can keep projecting a player after he is ruled out (early in the week it often does), which leaves his teammates
+    under-projected. His projected carries go to available teammates at his position and his targets to the available RB / WR / TE, split the way
+    the team split them in the games he missed this season (last 4), else in proportion to Sleeper's own projections; each teammate's extra volume
+    is scored at his own projected rate per carry / target (the ruled-out player's rate if the teammate has almost none). Quarterbacks are left to
+    the backup fallback (fallback_qbs). v: the feed (A.sleeper_volume) with nflverse `player_id`. Returns (player_id, sl_extra, td_extra,
+    carries_extra, targets_extra) and one note per team."""
+    from nflfp.model import Scoring
+    sc = sc or Scoring()
+    v = v[v.player_id.notna()].copy()
+    v["out"] = v.injury_status.isin(sleeper.OUT_STATUSES) | v.sleeper_id.map(lambda x: (dump.get(x) or {}).get("injury_status")).isin(sleeper.OUT_STATUSES)
+    safe = lambda a, b: a / b if b >= 0.5 else np.nan
+    rate = {"carries": lambda r: (safe(sc.yard * r.sl_rush_yds + sc.td * r.sl_rush_tds, r.carries), safe(r.sl_rush_tds, r.carries)),
+            "targets": lambda r: (safe(sc.yard * r.sl_rec_yds + sc.ppr * r.sl_receptions + sc.td * r.sl_rec_tds, r.targets), safe(r.sl_rec_tds, r.targets))}
+    hist = d[(d.season == season) & (d.week < week)]
+    stat_col = {"carries": "carries", "targets": "targets"}
+    extra, notes = {}, []
+    for o in v[v.out & (v.position != "QB") & ((v.carries >= 1) | (v.targets >= 1))].itertuples():
+        team = v[(v.team == o.team) & ~v.out]
+        h_team = hist[hist.team == o.team]
+        played = set(hist[(hist.player_id == o.player_id) & (hist.team == o.team)].week)
+        missed = sorted(set(h_team.week) - played)[-4:] if played else []
+        moved = []
+        for stat in ("carries", "targets"):
+            amount = getattr(o, stat)
+            if amount < 0.5:
+                continue
+            rec = team[team.position == o.position] if stat == "carries" else team[team.position.isin(["RB", "WR", "TE"])]
+            if rec.empty:
+                continue
+            hw = h_team[h_team.week.isin(missed) & h_team.player_id.isin(rec.player_id)].groupby("player_id")[stat_col[stat]].sum()
+            if missed and hw.sum() > 0:
+                w = rec.player_id.map(hw).fillna(0.0) / hw.sum()
+                how = f"as in the {len(missed)} game{'s' if len(missed) > 1 else ''} he missed"
+            else:
+                w = rec[stat] / rec[stat].sum() if rec[stat].sum() > 0 else pd.Series(1 / len(rec), index=rec.index)
+                how = "in proportion to Sleeper's projections"
+            o_pts, o_td = rate[stat](o)
+            for r, wi in zip(rec.itertuples(), w):
+                if wi <= 0:
+                    continue
+                pts, td = rate[stat](r)
+                pts, td = (o_pts if np.isnan(pts) else pts), (o_td if np.isnan(td) else td)
+                e = extra.setdefault(r.player_id, dict(sl_extra=0.0, td_extra=0.0, carries_extra=0.0, targets_extra=0.0))
+                e["sl_extra"] += amount * wi * (0.0 if np.isnan(pts) else pts)
+                e["td_extra"] += amount * wi * (0.0 if np.isnan(td) else td)
+                e[f"{stat}_extra"] += amount * wi
+                moved.append((r.name, amount * wi * (0.0 if np.isnan(pts) else pts)))
+        if moved:
+            tot = pd.Series(dict(moved)).groupby(level=0).sum().sort_values(ascending=False)
+            notes.append(f"{o.team}: Sleeper still projects ruled-out {o.name} ({o.carries:.1f} carries, {o.targets:.1f} targets); moved {how}: "
+                         + ", ".join(f"{n} +{x:.1f}" for n, x in tot.items() if x >= 0.3))
+    out = pd.DataFrame([{"player_id": k, **x} for k, x in extra.items()], columns=["player_id", "sl_extra", "td_extra", "carries_extra", "targets_extra"])
+    return out, notes
+
+
 def pregame_features(week: int, vol: pd.DataFrame, dump: dict):
     d = MD.raw_table()
     ph, known, unmapped = pregame_rows(d, week, vol, dump)
@@ -108,6 +164,16 @@ def pregame_features(week: int, vol: pd.DataFrame, dump: dict):
     f = f.merge(veg, on=["season", "week", "team"], how="left")
     sl = MD.sleeper_points(SEASON, week, known, dump)
     f = f.merge(sl, on=["player_id", "season", "week"], how="left")
+    vm = vol.assign(player_id=map_to_nflverse(vol, known, dump))
+    fix, notes = reassign_ruled_out(vm, d, SEASON, week, dump)          # Sleeper projections that still count ruled-out players
+    for n in notes:
+        print(n)
+    f = f.merge(fix, on="player_id", how="left")
+    f["sl_raw"] = f.sl
+    has = f.sl.notna()
+    for c, e in (("sl", "sl_extra"), ("sl_tds", "td_extra"), ("sl_carries", "carries_extra"), ("sl_targets", "targets_extra")):
+        f.loc[has, c] = f.loc[has, c] + f.loc[has, e].fillna(0.0)
+    f = f.drop(columns=["sl_extra", "td_extra", "carries_extra", "targets_extra"])
     f = pd.concat([f, pd.DataFrame({f"is_{p}": (f.position == p).astype(float) for p in MD.POS})], axis=1)
     return f, unmapped
 
