@@ -268,7 +268,8 @@ projections are taken as true and every team starts its best projected legal lin
   to seeds; byes and two-week rounds are handled, with a standard seeded bracket as fallback), seeding rule (`playoff_seed_type`: record then points, or points), the lineup slots
   (flex types included) and the league's `scoring_settings`.
 - **Points under the league's scoring** come from the weekly projection feed's stat lines, kickers and defenses included. A player counts in a week only if the feed projects him that week: bye-week players have none, and the feed
-  also withholds Out / IR players until their expected return (e.g. a player on IR who returns in week 15 counts for the playoffs, not before). Players in IR slots are therefore included
+  usually withholds Out / IR players until their expected return (e.g. a player on IR who returns in week 15 counts for the playoffs, not before); since early in the week it
+  can still project a player who has just been ruled out, anyone Sleeper lists as Out / IR is also left out of the current week. Players in IR slots are therefore included
   by default whenever they are projected (`--exclude-reserve` ignores them); taxi players are excluded unless `--include-taxi`. Rosters are as of today (no waivers or trades).
 - **The feed's non-core fields are unreliable and are corrected.** Its `rush_fd` / `rec_fd` are exactly yards / 10 (a receiver gets more first downs than catches) and its defense
   `def_pr_yd` / `def_kr_yd` run about 8x and 3x its own `pr_yd`. For a league that scores first downs (this one: 0.5 each) the feed overstated an average team-week by **24 points** until first

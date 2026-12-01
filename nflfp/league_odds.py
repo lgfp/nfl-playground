@@ -173,6 +173,8 @@ def build(L: dict, rosters: list[dict], users: list[dict], state: dict, include_
             for p in owned:
                 if p not in proj:
                     continue
+                if w == current and (meta.get(p) or {}).get("injury_status") in sleeper.OUT_STATUSES:
+                    continue                                            # the feed can still project a player after he is ruled out (common early in the week)
                 cand.append((p, proj[p][0], proj[p][1]))
             total, starters = so.best_lineup(cand, slots)
             mean[w][i] = total
