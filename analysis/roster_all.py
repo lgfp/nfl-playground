@@ -1,7 +1,7 @@
 """One table: every projection source and model for every player on a Sleeper user's roster, plus our bust/boom and ESPN's range.
 Run after `python -m analysis.ml_week <user> <week>` (it leaves /tmp/ml_week_rows.pkl with every model's projection).
 
-    uv run python -m analysis.roster_all <username> <week>
+    uv run python -m analysis.roster_all <username> <week> [--add "Name,Name"]      (free agents to compare; use the same --add with ml_week)
 """
 from __future__ import annotations
 
@@ -19,6 +19,7 @@ warnings.filterwarnings("ignore")
 
 if __name__ == "__main__":
     pd.options.display.width = 260
+    sys.argv, add = sleeper.pop_option(sys.argv, "--add")
     user, week = sys.argv[1], int(sys.argv[2])
     te = pd.read_pickle("/tmp/ml_week_rows.pkl")
     R = distributions(te.copy()).dropna(subset=["sleeper_id"]).drop_duplicates("sleeper_id").set_index("sleeper_id")
@@ -30,6 +31,8 @@ if __name__ == "__main__":
     mu = sleeper.get(f"league/{lg['league_id']}/matchups/{week}")
     st = set(next(x for x in mu if x["roster_id"] == me["roster_id"])["starters"])
     ids = list(dict.fromkeys(s for s in me["players"] + list(me.get("taxi") or []) if dump.get(s, {}).get("position") in ("QB", "RB", "WR", "TE")))
+    extra = [s for s in (sleeper.find_players(dump, add.split(","))[0] if add else []) if s is not None and s not in ids]
+    ids += extra
     nm = lambda s: f'{dump[s]["first_name"]} {dump[s]["last_name"]}'
     pl = ESPN.player_list()
     pl["key"] = pl.name.map(sleeper.norm) + "|" + pl.position
@@ -42,7 +45,7 @@ if __name__ == "__main__":
         p, r = dump[s], (R.loc[s] if s in R.index else None)
         e = proj.loc[eid[s]] if pd.notna(eid[s]) and eid[s] in proj.index else None
         ok = e is not None and e.espn_mean > 0
-        rows.append(dict(player=nm(s), pos=p["position"], team=p["team"], S="S" if s in st else ("taxi" if s in (me.get("taxi") or []) else ""), status=p.get("injury_status") or "",
+        rows.append(dict(player=nm(s), pos=p["position"], team=p["team"], S="S" if s in st else ("taxi" if s in (me.get("taxi") or []) else "add" if s in extra else ""), status=p.get("injury_status") or "",
                          sleeper=g(r, "sl"), espn=e.espn_mean if ok else np.nan, modules=g(r, "modules"), modules_act=g(r, "modules_active"), ridge=g(r, "ridge"), trees=g(r, "trees"),
                          trees_poi=g(r, "trees_poisson"), nn=g(r, "neural_net"), ensemble=g(r, "ensemble"), blend=g(r, "blend"), stacked=g(r, "stacked"), bust=g(r, "bust"), boom=g(r, "boom"),
                          espn_bust=max(e.espn_mean - 1.645 * 1.23 * e.espn_sd, 0) if ok else np.nan, espn_boom=e.espn_mean + 1.645 * 1.23 * e.espn_sd if ok else np.nan))

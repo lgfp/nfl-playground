@@ -4,7 +4,7 @@ For a week that has not been played, the feature table has no rows, so pre-game 
 with the opponent and kickoff date from the schedule and the team's likely QB taken from Sleeper's projected attempts. Every input is then computed exactly as for a
 played game, from earlier games only. Models are trained on 2021-25, as in the backtests.
 
-    uv run python -m analysis.ml_week <username> [week] [--ftn-dir PATH | --no-ftn]
+    uv run python -m analysis.ml_week <username> [week] [--add "Name,Name"] [--ftn-dir PATH | --no-ftn]
 
 FTN's DVOA / DYAR exports are an optional extra input (analysis/ftn.py): used when found in data/ftn/ (or --ftn-dir / FTN_DIR), ignored otherwise.
 """
@@ -159,6 +159,7 @@ def week_rows(week: int, refresh: bool = False, max_age_h: float = 6.0) -> pd.Da
 if __name__ == "__main__":
     pd.options.display.width = 250
     sys.argv = ftn.from_argv(sys.argv)
+    sys.argv, add = sleeper.pop_option(sys.argv, "--add")                # free agents to compare with the roster: --add "Name,Name"
     user = sys.argv[1]
     week = int(sys.argv[2]) if len(sys.argv) > 2 else sleeper.get("state/nfl")["week"]
     uid = sleeper.user_id(user)
@@ -204,21 +205,29 @@ if __name__ == "__main__":
     # roster
     rosters = sleeper.get(f"league/{lg['league_id']}/rosters")
     me = next(r for r in rosters if r["owner_id"] == uid)
+    extra = []
+    if add:
+        extra, notes = sleeper.find_players(dump, add.split(","))
+        owner = {u["user_id"]: u["metadata"].get("team_name") or u["display_name"] for u in sleeper.get(f"league/{lg['league_id']}/users")}
+        held = {pid: owner.get(r["owner_id"], "another team") for r in rosters for pid in (r["players"] or []) + (r.get("taxi") or [])}
+        print("added:", "; ".join(n + ("" if i is None else f" - on {held[i]}'s roster" if i in held and i not in me["players"] else " - free agent" if i not in held
+                                            else " - already yours") for n, i in zip(notes, extra)))
+        extra = [i for i in extra if i is not None and i not in me["players"]]
     mu = sleeper.get(f"league/{lg['league_id']}/matchups/{week}")
     mine = next((x for x in mu if x["roster_id"] == me["roster_id"]), None)
     starters = set(mine["starters"]) if mine else set(me["starters"])
     rows, none = [], []
-    for sid in me["players"]:
+    for sid in list(me["players"]) + extra:
         p = dump.get(sid, {})
         if p.get("position") not in MD.POS:
             continue
-        name = f'{p.get("first_name")} {p.get("last_name")}'
+        name = f'{p.get("first_name")} {p.get("last_name")}' + (" (add)" if sid in extra else "")
         r = te[te.sleeper_id == sid]
         if r.empty:
             none.append(f'{name} ({p.get("position")} {p.get("team")}, {p.get("injury_status") or "no status"}{", taxi" if sid in (me.get("taxi") or []) else ""})')
             continue
         r = r.iloc[0]
-        rows.append(dict(name_=name, position=r.position, team=r.team, opp=r.opp, start=("S" if sid in starters else ""), status=p.get("injury_status") or "",
+        rows.append(dict(name_=name, position=r.position, team=r.team, opp=r.opp, start=("S" if sid in starters else "add" if sid in extra else ""), status=p.get("injury_status") or "",
                          sleeper=r.sl, modules=r.modules, modules_active=r.modules_active, ridge=r.ridge, trees=r.trees, trees_poisson=r.trees_poisson,
                          neural_net=r.neural_net, ensemble=r.ensemble, blend=r.blend, stacked=r.stacked))
     R = pd.DataFrame(rows)

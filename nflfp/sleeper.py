@@ -106,3 +106,35 @@ def unavailable(players: dict, known: pd.DataFrame, statuses: tuple[str, ...] = 
         if pid is not None:
             rows.append(dict(player_id=pid, name=name, team=team, position=pl.get("position"), status=status))
     return pd.DataFrame(rows, columns=["player_id", "name", "team", "position", "status"]).drop_duplicates("player_id")
+
+
+def find_players(dump: dict, names: list[str], positions: tuple[str, ...] = ("QB", "RB", "WR", "TE")) -> tuple[list[str], list[str]]:
+    """Sleeper ids for player names typed by a person: exact match after `norm` (so "TJ" = "T.J."), else the closest name (spelling slips,
+    e.g. "Crosky" for "Croskey"). Active players on an NFL team are preferred. Returns (ids, notes), one each per name; the id is None if no player matches."""
+    import difflib
+    pool = {}
+    for sid, p in dump.items():
+        if p.get("position") in positions and p.get("first_name"):
+            key = norm(f'{p["first_name"]} {p.get("last_name", "")}')
+            if key not in pool or (p.get("team") and not dump[pool[key]].get("team")):
+                pool[key] = sid
+    ids, notes = [], []
+    for n in names:
+        key = norm(n)
+        hit = key if key in pool else next(iter(difflib.get_close_matches(key, list(pool), n=1, cutoff=0.85)), None)
+        if hit is None:
+            ids.append(None)
+            notes.append(f"{n}: no such player")
+            continue
+        sid, p = pool[hit], dump[pool[hit]]
+        ids.append(sid)
+        notes.append(f"{n} -> {p['first_name']} {p['last_name']} ({p['position']} {p.get('team') or 'no team'})" + ("" if hit == key else " [closest name]"))
+    return ids, notes
+
+
+def pop_option(argv: list[str], flag: str) -> tuple[list[str], str | None]:
+    """Removes `flag VALUE` from argv; returns (rest, VALUE or None)."""
+    if flag in argv:
+        i = argv.index(flag)
+        return argv[:i] + argv[i + 2:], (argv[i + 1] if i + 1 < len(argv) else None)
+    return argv, None

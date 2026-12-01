@@ -37,3 +37,14 @@ def test_debuting_rookie_counts_as_the_quarterback():
                                         "attempts": [30.0]})], ignore_index=True)
     available = pd.DataFrame({"position": ["QB"], "team": ["SF"], "attempts": [33.0]})   # the rookie has no nflverse history, so no mapped row
     assert fallback_qbs(GAMES, available, vol, HIST, DUMP).empty
+
+
+def test_find_players_tolerates_spelling_and_punctuation():
+    from nflfp import sleeper
+    dump = {"1": {"position": "TE", "first_name": "T.J.", "last_name": "Hockenson", "team": "MIN"},
+            "2": {"position": "RB", "first_name": "Jacory", "last_name": "Croskey-Merritt", "team": "WAS"},
+            "3": {"position": "WR", "first_name": "Stefon", "last_name": "Diggs", "team": None},
+            "4": {"position": "WR", "first_name": "Stefon", "last_name": "Diggs", "team": "WAS"}}
+    ids, notes = sleeper.find_players(dump, ["TJ Hockenson", "Jacory Crosky-Merritt", "Stefon Diggs", "Nobody Atall"])
+    assert ids == ["1", "2", "4", None]                                       # the Diggs on a team wins; the unknown name keeps its slot
+    assert "[closest name]" in notes[1] and "no such player" in notes[3]
