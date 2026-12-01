@@ -200,6 +200,13 @@ players, mostly running backs. The hand-built modules 1-4 are in the same range 
   - DVOA-adjusted fantasy points allowed, tried anyway on 2026 weeks 9-10 against Sleeper's misses (`ftn_fpa_test`, 370 player-games): the week-11 snapshot
     correlates +0.21 with the misses, but our own raw points allowed with the same as-of date (so also containing those games) correlates +0.23, and the same raw
     numbers from earlier weeks only correlate -0.02 and make Sleeper worse (+0.06 MAE). The apparent signal is the leak; the opponent adjustment adds nothing visible.
+- **Matchup susceptibility** (`matchup_sens`: are some players feast-or-famine against weak / strong defenses while others barely move?). Sensitivity = slope of a
+  player's miss on the opponent's points allowed to his position (last 8 games, before kickoff) x his baseline. As a *player* trait it is noise: the spread across
+  players (sd 0.9-1.35) is what sampling noise alone gives (0.94-1.48; real share 0% WR/TE, 12-14% QB/RB); odd vs even weeks correlate -0.03 to +0.20 and season to
+  season 0.0-0.09; the empirical-Bayes weight on a player's own history is 0. Using each player's past sensitivity as a multiplier on the matchup effect (the
+  hand-built way) makes 2026 projections worse (MAE 5.08 -> 5.31, or 5.13 at half strength); as black-box inputs it changes nothing (-0.001 [-0.010, +0.008]).
+  By player *type* (TD dependence, target depth, snap share, volume) the thirds overlap within each position; only position matters (RB ~+0.25, QB ~+0.2,
+  TE ~+0.15, WR ~0, relative to a player's own average), which both models already see. Matchups add ~3% for a defense allowing 22% more, and nothing beyond Sleeper.
 
 **Other tools**: `ml_ranking` (ordering metrics), `ml_diagnose` (why a player was projected where he was), `winprob` (lineup choice by simulated win probability),
 `backtest_players` / `compare_roster*` (roster-level comparisons with Sleeper).
