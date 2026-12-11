@@ -118,6 +118,20 @@ class Style:
     logo_dir: str | None = None          # folder with <ABBR>.png files that take priority over downloads
     logo_overrides: dict[str, str] = field(default_factory=dict)  # {"HOU": "my_logo.png" or "https://..."} wins over all
     logo_scale: float = 1.0
+    logo_plate: str | None = None        # color of a round plate behind every logo (keeps dark logos readable on a dark background)
+    logo_plate_ring: str | None = None   # optional ring drawn just inside the plate's edge
+
+
+def _plate(diam: float, fill, ring) -> Image.Image:
+    """A round plate, drawn at 4x and scaled down for smooth edges (the transparent rim keeps the fill's color)."""
+    n, s = max(2, round(diam)), 4
+    big = Image.new("RGBA", (n * s, n * s), fill[:3] + (0,))
+    d = ImageDraw.Draw(big)
+    d.ellipse([0, 0, n * s - 1, n * s - 1], fill=fill)
+    if ring:
+        inset = 0.07 * n * s
+        d.ellipse([inset, inset, n * s - 1 - inset, n * s - 1 - inset], outline=ring, width=max(2, round(0.025 * n * s)))
+    return big.resize((n, n), Image.LANCZOS)
 
 
 def _color(spec: str) -> tuple[int, int, int, int]:
@@ -235,8 +249,14 @@ def draw_ranking(entries: list[Entry], logos: dict[str, Image.Image], style: Sty
 
         logo = logos[e.team]
         k = min(box_w / logo.width, box_h / logo.height)
+        lx = x0 + 0.62 * cw
+        if style.logo_plate:
+            diam = 0.94 * ch * style.logo_scale
+            k = min(k, 0.98 * diam / math.hypot(logo.width, logo.height))      # the whole logo has to sit inside the plate
+            plate = _plate(diam, _color(style.logo_plate), _color(style.logo_plate_ring) if style.logo_plate_ring else None)
+            canvas.alpha_composite(plate, (round(lx - plate.width / 2), round(cy - plate.height / 2)))
         logo = logo.resize((max(1, round(logo.width * k)), max(1, round(logo.height * k))), Image.LANCZOS)
-        canvas.alpha_composite(logo, (round(x0 + 0.62 * cw - logo.width / 2), round(cy - logo.height / 2)))
+        canvas.alpha_composite(logo, (round(lx - logo.width / 2), round(cy - logo.height / 2)))
 
         base = _draw_centered(draw, x0 + 0.11 * cw, cy, str(e.rank), num_font, num_fill, ref="0")
         if e.tie:
@@ -293,6 +313,8 @@ def main() -> None:
     ap.add_argument("--logo-dir", help="folder of <ABBR>.png logos that take priority over downloaded ones")
     ap.add_argument("--logo", action="append", default=[], metavar="TEAM=PATH_OR_URL", help="logo for one team (repeatable)")
     ap.add_argument("--logo-scale", type=float, default=d.logo_scale)
+    ap.add_argument("--logo-plate", help="color of a round plate drawn behind every logo (for dark backgrounds)")
+    ap.add_argument("--logo-plate-ring", help="color of a ring just inside the plate's edge")
     ap.add_argument("--refresh", action="store_true", help="re-download the team table and logos")
     a = ap.parse_args()
 
@@ -319,7 +341,8 @@ def main() -> None:
     style = Style(background=a.bg, background_image=a.bg_image, background_image_opacity=a.bg_image_opacity, number_color=a.number_color, number_font=a.font,
                   number_scale=a.number_scale, tie_color=a.tie_color, tie_font=a.tie_font, tie_scale=a.tie_scale,
                   tie_text=a.tie_text, width=a.width, height=a.height, rows=a.rows, padding=tuple(float(v) for v in a.padding.split(",")), logo_source=a.logo_source,
-                  logo_dir=a.logo_dir, logo_overrides=overrides, logo_scale=a.logo_scale)
+                  logo_dir=a.logo_dir, logo_overrides=overrides, logo_scale=a.logo_scale,
+                  logo_plate=a.logo_plate, logo_plate_ring=a.logo_plate_ring)
     try:
         entries = rank_entries(parse_order(text), teams)
         missing = sorted(set(teams.index) - {e.team for e in entries})

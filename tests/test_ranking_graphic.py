@@ -144,6 +144,18 @@ def test_padding_keeps_the_grid_inside_the_margins(teams):
     assert ys.min() >= 0.3 * img.height - 5 and ys.max() <= 0.9 * img.height + 5
 
 
+def test_logo_plate_sits_behind_the_logo_and_the_logo_shrinks_to_fit_it(teams):
+    entries = R.rank_entries(["DEN"], teams)
+    style = R.Style(background="#000000", logo_plate="#ff00ff", padding=(0.1, 0.1, 0.1, 0.1))
+    cx, cy = 0.1 * 2000 + 0.62 * 1600, 0.1 * 1900 + 0.5 * 190
+    clear = R.draw_ranking(entries, {"DEN": Image.new("RGBA", (300, 200), (0, 0, 0, 0))}, style)
+    assert clear.getpixel((round(cx), round(cy)))[:3] == (255, 0, 255)                      # plate shows through a transparent logo
+    wide = np.asarray(R.draw_ranking(entries, {"DEN": Image.new("RGBA", (300, 200), (0, 0, 255, 255))}, style).convert("RGB"))
+    ys, xs = np.nonzero((wide == (0, 0, 255)).all(axis=2))
+    assert np.hypot(xs - cx, ys - cy).max() <= 0.94 * 190 / 2 + 1                          # a wide logo is scaled down to fit inside the circle
+    assert R.draw_ranking(entries, solid_logos(entries), R.Style(background="#000000")).getpixel((round(cx) - 60, round(cy)))[:3] != (255, 0, 255)
+
+
 def test_fewer_rows_means_more_columns(teams):
     entries = R.rank_entries(list(teams.index)[:8], teams)
     img = R.draw_ranking(entries, solid_logos(entries), R.Style(rows=4, number_color="#ff0000"))
